@@ -1,23 +1,45 @@
 # Lab 1 (EXP-0) — Notes
 
 ## Environment
-- VM: UTM on Mac, Ubuntu, arch = aarch64
+- VM: UTM on Mac, Ubuntu, arch = aarch64, kernel 7.0.0-34-generic
+- Virtualization: qemu (confirmed via systemd-detect-virt)
 - Kernel page size: getconf PAGE_SIZE = 4096 (matches graphgen's internal page_size=4096)
 - clang: Ubuntu clang 21.1.8 (6ubuntu1), target aarch64-unknown-linux-gnu
-- Root fs: /dev/vda2, ext4, 26G total (confirmed via df -TH — NOT tmpfs)
-- RAM: 3.3Gi total, ~350Mi free at idle, 297Mi already in swap (tight — watch for
-  swapping if graph size increases later)
+- gcc: 15.2.0 (Ubuntu 15.2.0-16ubuntu1)
+- python3: 3.14.4
+- Root fs: /dev/vda2, ext4, 24G total (confirmed via df -TH — NOT tmpfs)
+- RAM: 3.3Gi total; already 309Mi in swap at idle with only ~589Mi free —
+  risk of swap noise during final series; plan to bump VM RAM in UTM before Step 10
+- Host (source: macOS "About This Mac"): <FILL IN chip, RAM, Mac model>
+
+## CPU (guest, via lscpu)
+- Vendor ID: Apple; Model name not exposed by hypervisor ("-")
+- 4 cores, 1 thread/core, no SMT, single NUMA node, single socket
+- Cache sizes: NOT available (lscpu -e shows 0:0:0 for L1d/L1i/L2 on all cores;
+  /proc/cpuinfo has no cache lines) — documented as unknown, not guessed
+- BogoMIPS: 48.00
+- cpufreq control: NOT AVAILABLE — "no or unknown cpufreq driver is active on this
+  CPU" (cpupower), no /sys/devices/system/cpu/cpu*/cpufreq path exists at all.
+  Per environment.md guidance: documenting Turbo/governor as uncontrolled in this
+  VM rather than forcing a workaround.
+
+## Disk
+- Guest sees /dev/vda, virtio, 25-26G, ROTA=1 (reports as rotational/HDD-like)
+- FINDING: this is a virtio-blk default, NOT a real disk property — the actual
+  host disk is the Mac's SSD. Any disk-type-dependent conclusion in the report
+  will cite the host SSD, not this guest flag.
+- smartctl /dev/sda failed (wrong device name); retried on /dev/vda: <FILL IN result>
+- lshw confirms: vda shown only as "26GB Virtual I/O device", no real model exposed
 
 ## Graphs
 - Commands used:
   - rand: python3 ../util/graphgen.py -s 64M --seed 427 -o graph-rand.bin
   - seq:  python3 ../util/graphgen.py -s 64M --seed 427 --topology chain -b 0.7 --min-step-pages 2 -o graph-seq.bin
-- Seed: 427 for both (per README; cheat-sheet in repo uses different seeds 427/42, not followed)
+- Seed: 427 for both (per README; repo's cheat-sheet uses different seeds 427/42, not followed)
 - node_count=2796201, record_size=24 bytes, min_step_nodes=342 (~8208 bytes)
 - forward/backward ratio: rand=0.499/0.501 (requested 0.5), seq=0.304/0.696 (requested 0.7)
 - md5: graph-rand.bin=f5d69df9..., graph-seq.bin=5d3f2ba4... (confirmed different)
 - Reproducibility confirmed: regenerated graph-rand with same seed -> identical md5
-  (f5d69df9... both times)
 - pathstats.py results:
   - rand: median hop 2055 pages, 93.9% of hops land >64 pages away, 0.0% same-page
   - seq:  median hop 1186 pages, 85.6% of hops land >64 pages away, 0.5% same-page
@@ -26,9 +48,8 @@
 
 ## Build
 - Compilers: clang (Ubuntu clang 21.1.8) used for both final binaries, -Wall -O2
-- Found and fixed: graph_traverse was briefly built with gcc instead of clang by
-  mistake; rebuilt with clang so both binaries use the same compiler (final:
-  out/graph_traverse 71656 bytes, timestamp 17:18)
+- Found and fixed: graph_traverse was briefly built with gcc by mistake;
+  rebuilt with clang so both binaries use the same compiler
 - No compiler warnings observed from -Wall
 
 ## Smoke tests
@@ -46,13 +67,11 @@
   barely different from a normal mmap run. Confirms mmap's --no-cache (only calls
   madvise, doesn't evict pages) does NOT actually bypass the cache.
 - DECISION: using sync + echo 3 > drop_caches as the cold-cache methodology for ALL
-  final measurements (both binaries), NOT the --no-cache flag. --no-cache is both
-  impractical (hours for a full series on the read binary) and, for mmap,
-  ineffective anyway.
+  final measurements (both binaries), NOT the --no-cache flag.
 - CAVEAT: warm run (1.30s) only ~30% faster than drop_caches-cold run (1.83s) —
-  weaker gap than textbook page-cache behavior would predict. Suggests host-level
-  (UTM/APFS) disk image caching persists even after guest-side drop_caches. Noting
-  as a known limitation of the VM setup, not something fixable from inside the guest.
+  weaker gap than textbook page-cache behavior predicts. Suggests host-level
+  (UTM/APFS) disk image caching persists even after guest-side drop_caches.
+  Noted as a known VM limitation, not fixable from inside the guest.
 
 ## Hypothesis (to finalize before Step 9 pilot)
 - Prediction: mmap will be dramatically faster than read/lseek (order of magnitude),
@@ -62,6 +81,6 @@
   "seq" isn't meaningfully more local than "rand" (median hop 1186 vs 2055 pages).
 
 ## TODO next
-- Step 5: system passport (passport.sh)
-- Step 6: environment prep (governor, taskset core, nice)
+- Step 6: environment prep (core selection via mpstat, nice, finalize checklist)
 - Step 7: baseline measurements (time, /usr/bin/time -v, perf stat, strace, stress-ng)
+- Step 9: pilot series, choose N
