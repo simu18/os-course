@@ -1,0 +1,190 @@
+
+### date -Is
+2026-10-03T20:43:35+03:00
+
+### uname -a
+Linux afi-linux 7.0.0-34-generic #34-Ubuntu SMP PREEMPT_DYNAMIC Wed Sep  2 14:34:54 UTC 2026 aarch64 GNU/Linux
+
+### systemd-detect-virt
+qemu
+
+### lscpu
+Architecture:                            aarch64
+CPU op-mode(s):                          64-bit
+Byte Order:                              Little Endian
+CPU(s):                                  4
+On-line CPU(s) list:                     0-3
+Vendor ID:                               Apple
+Model name:                              -
+Model:                                   0
+Thread(s) per core:                      1
+Core(s) per socket:                      4
+Socket(s):                               1
+Stepping:                                0x0
+BogoMIPS:                                48.00
+Flags:                                   fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm jscvt fcma lrcpc dcpop sha3 asimddp sha512 asimdfhm dit uscat ilrcpc flagm sb paca pacg dcpodp flagm2 frint bf16 bti
+NUMA node(s):                            1
+NUMA node0 CPU(s):                       0-3
+Vulnerability Gather data sampling:      Not affected
+Vulnerability Ghostwrite:                Not affected
+Vulnerability Indirect target selection: Not affected
+Vulnerability Itlb multihit:             Not affected
+Vulnerability L1tf:                      Not affected
+Vulnerability Mds:                       Not affected
+Vulnerability Meltdown:                  Not affected
+Vulnerability Mmio stale data:           Not affected
+Vulnerability Old microcode:             Not affected
+Vulnerability Reg file data sampling:    Not affected
+Vulnerability Retbleed:                  Not affected
+Vulnerability Spec rstack overflow:      Not affected
+Vulnerability Spec store bypass:         Vulnerable
+Vulnerability Spectre v1:                Mitigation; __user pointer sanitization
+Vulnerability Spectre v2:                Mitigation; CSV2, but not BHB
+Vulnerability Srbds:                     Not affected
+Vulnerability Tsa:                       Not affected
+Vulnerability Tsx async abort:           Not affected
+Vulnerability Vmscape:                   Not affected
+
+### lscpu -e
+CPU NODE SOCKET CORE L1d:L1i:L2 ONLINE
+  0    0      0    0 0:0:0         yes
+  1    0      0    1 0:0:0         yes
+  2    0      0    2 0:0:0         yes
+  3    0      0    3 0:0:0         yes
+
+### grep -i cache /proc/cpuinfo | sort -u
+
+### nproc
+4
+
+### cpupower frequency-info
+analyzing CPU 0:
+  no or unknown cpufreq driver is active on this CPU
+  CPUs which run at the same hardware frequency: Not Available
+  CPUs which need to have their frequency coordinated by software: Not Available
+  maximum transition latency:  Cannot determine or is not supported.
+Not Available
+  available cpufreq governors: Not Available
+  Unable to determine current policy
+  current CPU frequency:  Unable to call to kernel
+
+### cat /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor | sort | uniq -c
+cat: '/sys/devices/system/cpu/cpu*/cpufreq/scaling_governor': No such file or directory
+
+### cat /sys/devices/system/cpu/intel_pstate/no_turbo
+cat: /sys/devices/system/cpu/intel_pstate/no_turbo: No such file or directory
+[FAILED: exit code 1]
+
+### free -h
+               total        used        free      shared  buff/cache   available
+Mem:           3.3Gi       2.2Gi       606Mi        40Mi       668Mi       1.1Gi
+Swap:          3.8Gi       309Mi       3.5Gi
+
+### grep -E 'MemTotal|MemAvailable|^Cached|Buffers|SwapTotal' /proc/meminfo
+MemTotal:        3461868 kB
+MemAvailable:    1108356 kB
+Buffers:           10084 kB
+Cached:           634864 kB
+SwapTotal:       3985404 kB
+
+### lsblk -d -o NAME,MODEL,SIZE,ROTA,TRAN,TYPE
+NAME   MODEL         SIZE ROTA TRAN   TYPE
+loop0                  4K    1        loop
+loop1               61.9M    1        loop
+loop2               90.7M    1        loop
+loop4              247.5M    1        loop
+loop5              552.9M    1        loop
+loop6               91.7M    1        loop
+loop7               17.5M    1        loop
+loop8              188.2M    1        loop
+loop9               10.9M    1        loop
+loop10              79.9M    1        loop
+loop11              43.4M    1        loop
+loop12               804K    1        loop
+loop13              90.7M    1        loop
+sr0    QEMU CD-ROM  1024M    0 usb    rom
+vda                   25G    1 virtio disk
+
+### cat /sys/block/*/queue/rotational
+1
+1
+1
+1
+1
+1
+1
+1
+1
+1
+1
+1
+1
+1
+0
+1
+
+### sudo lshw -class disk -class memory -short
+H/W path              Device      Class          Description
+============================================================
+/0/1000                           memory         4GiB System Memory
+/0/1000/0                         memory         4GiB DIMM RAM
+/0/0                              memory         96KiB BIOS
+/0/100/4/0/4/1/0.0.0  /dev/cdrom  disk           QEMU CD-ROM
+/0/100/6/0            /dev/vda    disk           26GB Virtual I/O device
+
+### sudo smartctl -a /dev/sda
+smartctl 7.5 2025-04-30 r5714 [aarch64-linux-7.0.0-34-generic] (local build)
+Copyright (C) 2002-25, Bruce Allen, Christian Franke, www.smartmontools.org
+
+Smartctl open device: /dev/sda failed: No such device
+[FAILED: exit code 2]
+
+### df -Th .
+Filesystem     Type  Size  Used Avail Use% Mounted on
+/dev/vda2      ext4   24G   13G  9.4G  59% /
+
+### uptime
+ 20:43:38 up  1:02,  1 user,  load average: 0.65, 0.21, 0.12
+
+### top -bn1 | head -20
+top - 20:43:38 up  1:02,  1 user,  load average: 0.65, 0.21, 0.12
+Tasks: 219 total,   1 running, 218 sleeping,   0 stopped,   0 zombie
+%Cpu(s):  0.0 us,  2.2 sy,  0.0 ni, 95.6 id,  2.2 wa,  0.0 hi,  0.0 si,  0.0 st 
+MiB Mem :   3380.7 total,    589.7 free,   2300.4 used,    683.4 buff/cache     
+MiB Swap:   3892.0 total,   3582.6 free,    309.4 used.   1080.4 avail Mem 
+
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+      1 root      20   0   28448  16816   9448 S   0.0   0.5   0:02.42 systemd
+      2 root      20   0       0      0      0 S   0.0   0.0   0:00.01 kthreadd
+      3 root      20   0       0      0      0 S   0.0   0.0   0:00.00 pool_wo+
+      4 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker+
+      5 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker+
+      6 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker+
+      7 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker+
+      8 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker+
+     10 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker+
+     13 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker+
+     14 root      20   0       0      0      0 S   0.0   0.0   0:00.04 ksoftir+
+     15 root      20   0       0      0      0 I   0.0   0.0   0:00.54 rcu_pre+
+     16 root      20   0       0      0      0 S   0.0   0.0   0:00.00 rcu_exp+
+
+### clang --version | head -1
+Ubuntu clang version 21.1.8 (6ubuntu1)
+
+### gcc --version | head -1
+gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+
+### python3 --version
+Python 3.14.4
+
+### /usr/bin/time --version
+time (GNU Time) UNKNOWN
+Copyright (C) 2018 Free Software Foundation, Inc.
+License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.
+
+Written by David Keppel, David MacKenzie, and Assaf Gordon.
+
+### taskset --version
+taskset from util-linux 2.41.3
