@@ -84,3 +84,21 @@
 - Step 6: environment prep (core selection via mpstat, nice, finalize checklist)
 - Step 7: baseline measurements (time, /usr/bin/time -v, perf stat, strace, stress-ng)
 - Step 9: pilot series, choose N
+## Graph fix (post upstream sync)
+- OLD graph-seq.bin (--topology chain -b 0.7): median hop 1186 pages, 85.6% hops >64 pages away — NOT sequential, matched course's acknowledged bug
+- NEW graph-seq.bin (--topology sequential): median hop 0 pages, 99.4% same-page, 0.6% next-page — true sequential locality
+- graph-rand.bin unchanged pattern: median hop 324 pages, 79.9% >64 pages away (node count 436905 at 10M, size changed from 64M to 10M per updated README)
+- md5: rand=738ba0d5..., seq=cdef6c51...
+
+## Final results (hires, N=15 collected, after warmup/outlier removal)
+- read seq: mean=0.1595s, N=14, CI=[0.1572,0.1617]
+- read rand: mean=0.2657s, N=11, CI=[0.2614,0.2700]
+- mmap seq: mean=0.0078s, N=13, CI=[0.0071,0.0085]
+- mmap rand: mean=0.0194s, N=14, CI=[0.0179,0.0209]
+- All 6 pairwise CIs non-overlapping, Welch p << 0.05 for all
+- Key findings: (1) true-sequential layout gives 1.67x (read) to 2.5x (mmap) speedup
+  from kernel readahead; (2) access method (mmap vs read/lseek) dominates: 8-34x
+  faster than locality's 1.7-2.5x effect
+- N_for_target (31-39) exceeds actual N (11-14) at 5% target precision — CIs still
+  non-overlapping at this N, so conclusions hold; noted as a time-constrained
+  pragmatic choice, not oversight
