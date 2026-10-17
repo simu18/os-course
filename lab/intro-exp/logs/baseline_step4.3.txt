@@ -1,0 +1,16 @@
+graph_traverse       []                   graphs/graph-rand-1M.bin   wall=0.04 user=0.00 sys=0.02 | minflt=73 majflt=1 | vcs=62 ics=0 | rss=1276KB
+graph_traverse       []                   graphs/graph-rand-10M.bin  wall=0.30 user=0.03 sys=0.16 | minflt=73 majflt=0 | vcs=1248 ics=1 | rss=1276KB
+graph_traverse       [--no-cache]         graphs/graph-rand-1M.bin   wall=3.02 user=0.04 sys=0.54 | minflt=74 majflt=0 | vcs=45040 ics=0 | rss=1264KB
+graph_traverse       [--no-cache]         graphs/graph-rand-10M.bin  wall=30.50 user=0.49 sys=5.35 | minflt=75 majflt=0 | vcs=450474 ics=7 | rss=1276KB
+graph_traverse       [--write]            graphs/graph-rand-1M.bin   wall=0.03 user=0.00 sys=0.03 | minflt=72 majflt=0 | vcs=1 ics=1 | rss=1264KB
+graph_traverse       [--write]            graphs/graph-rand-10M.bin  wall=0.37 user=0.08 sys=0.28 | minflt=74 majflt=0 | vcs=1 ics=3 | rss=1276KB
+graph_traverse       [--write --no-cache] graphs/graph-rand-1M.bin   wall=9.10 user=0.16 sys=1.53 | minflt=75 majflt=0 | vcs=132664 ics=3 | rss=1276KB
+graph_traverse       [--write --no-cache] graphs/graph-rand-10M.bin  wall=90.51 user=1.60 sys=15.50 | minflt=75 majflt=0 | vcs=1326711 ics=22 | rss=1276KB
+graph_traverse_mmap  []                   graphs/graph-rand-1M.bin   wall=0.00 user=0.00 sys=0.00 | minflt=89 majflt=2 | vcs=4 ics=0 | rss=2168KB
+graph_traverse_mmap  []                   graphs/graph-rand-10M.bin  wall=0.02 user=0.01 sys=0.00 | minflt=235 majflt=2 | vcs=3 ics=1 | rss=11380KB
+graph_traverse_mmap  [--no-cache]         graphs/graph-rand-1M.bin   wall=0.00 user=0.00 sys=0.00 | minflt=89 majflt=0 | vcs=1 ics=0 | rss=2168KB
+graph_traverse_mmap  [--no-cache]         graphs/graph-rand-10M.bin  wall=0.01 user=0.01 sys=0.00 | minflt=233 majflt=0 | vcs=1 ics=2 | rss=11384KB
+graph_traverse_mmap  [--write]            graphs/graph-rand-1M.bin   wall=0.00 user=0.00 sys=0.00 | minflt=345 majflt=0 | vcs=1 ics=0 | rss=2148KB
+graph_traverse_mmap  [--write]            graphs/graph-rand-10M.bin  wall=0.03 user=0.03 sys=0.00 | minflt=2794 majflt=0 | vcs=1 ics=2 | rss=11376KB
+graph_traverse_mmap  [--write --no-cache] graphs/graph-rand-1M.bin   wall=0.00 user=0.00 sys=0.00 | minflt=344 majflt=0 | vcs=5 ics=1 | rss=2168KB
+graph_traverse_mmap  [--write --no-cache] graphs/graph-rand-10M.bin  wall=0.04 user=0.03 sys=0.00 | minflt=2794 majflt=0 | vcs=3 ics=1 | rss=11384KB
