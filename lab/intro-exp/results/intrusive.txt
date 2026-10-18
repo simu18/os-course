@@ -1,0 +1,2 @@
+mmap: time 1.8285+-0.0694  perf 1.9230+-0.1276  overhead +5.17%  Welch p=0.184
+read: time 1.9335+-0.0265  perf 1.9418+-0.0364  overhead +0.43%  Welch p=0.702

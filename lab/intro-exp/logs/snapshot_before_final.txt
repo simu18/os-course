@@ -1,0 +1,27 @@
+Sun Oct 18 05:28:46 AM MSK 2026
+ 05:28:46 up 11:55,  1 user,  load average: 0.22, 0.11, 0.06
+               total        used        free      shared  buff/cache   available
+Mem:           3.3Gi       1.8Gi       238Mi       100Mi       1.5Gi       1.5Gi
+Swap:          3.8Gi       267Mi       3.5Gi
+top - 05:28:46 up 11:55,  1 user,  load average: 0.22, 0.11, 0.06
+Tasks: 212 total,   1 running, 211 sleeping,   0 stopped,   0 zombie
+%Cpu(s):  2.2 us,  2.2 sy,  0.0 ni, 95.6 id,  0.0 wa,  0.0 hi,  0.0 si,  0.0 st 
+MiB Mem :   3380.7 total,    239.0 free,   1839.0 used,   1562.5 buff/cache     
+MiB Swap:   3892.0 total,   3624.0 free,    268.0 used.   1541.6 avail Mem 
+
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+      1 root      20   0   27556  14600   8372 S   0.0   0.4   0:04.66 systemd
+      2 root      20   0       0      0      0 S   0.0   0.0   0:00.11 kthreadd
+      3 root      20   0       0      0      0 S   0.0   0.0   0:00.00 pool_wo+
+      4 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker+
+      5 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker+
+      6 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker+
+      7 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker+
+      8 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker+
+  RES PAGES SIZE FILE
+  10M  2560  10M graphs/graph-rand-10M.bin
+   1M   256   1M graphs/graph-rand-1M.bin
+vm.dirty_ratio = 20
+vm.dirty_background_ratio = 10
+vm.dirty_expire_centisecs = 3000
+kernel.perf_event_paranoid = 1

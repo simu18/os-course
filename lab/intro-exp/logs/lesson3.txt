@@ -1,0 +1,117 @@
+=== 1. Which CPU is quietest? (5 s) ===
+Linux 7.0.0-38-generic (afi-linux) 	10/18/2026 	_aarch64_	(4 CPU)
+03:56:05 AM  CPU    %usr   %nice    %sys %iowait    %irq   %soft  %steal  %guest  %gnice   %idle
+03:56:06 AM  CPU    %usr   %nice    %sys %iowait    %irq   %soft  %steal  %guest  %gnice   %idle
+03:56:07 AM  CPU    %usr   %nice    %sys %iowait    %irq   %soft  %steal  %guest  %gnice   %idle
+03:56:08 AM  CPU    %usr   %nice    %sys %iowait    %irq   %soft  %steal  %guest  %gnice   %idle
+03:56:09 AM  CPU    %usr   %nice    %sys %iowait    %irq   %soft  %steal  %guest  %gnice   %idle
+Average:     CPU    %usr   %nice    %sys %iowait    %irq   %soft  %steal  %guest  %gnice   %idle
+Average:     all    2.57    0.00    0.60    0.00    0.00    0.00    0.00    0.00    0.00   96.83
+Average:       0    2.41    0.00    0.60    0.00    0.00    0.00    0.00    0.00    0.00   96.98
+Average:       1    3.22    0.00    0.80    0.00    0.00    0.00    0.00    0.00    0.00   95.98
+Average:       2    2.41    0.00    0.60    0.00    0.00    0.00    0.00    0.00    0.00   96.98
+Average:       3    2.21    0.00    0.40    0.00    0.00    0.00    0.00    0.00    0.00   97.38
+           CPU0       CPU1       CPU2       CPU3       
+ 10:     694137     755199     773642     746287 GIC-0  27 Level     arch_timer
+ 50:          0          0          0          0 GICv2m-PCI-MSIX-0000:00:07.0   0 Edge      virtio3-config
+ 51:       6492          0          0          0 GICv2m-PCI-MSIX-0000:00:07.0   1 Edge      virtio3-virtqueues
+ 52:          0          0          0          0 GICv2m-PCI-MSIX-0000:00:06.0   0 Edge      virtio2-config
+ 53:     432021          0          0          0 GICv2m-PCI-MSIX-0000:00:06.0   1 Edge      virtio2-req.0
+ 54:          0     602621          0          0 GICv2m-PCI-MSIX-0000:00:06.0   2 Edge      virtio2-req.1
+ 55:          0          0     531394          0 GICv2m-PCI-MSIX-0000:00:06.0   3 Edge      virtio2-req.2
+=== 2. perf stat on all 4 configs ===
+# started on Sun Oct 18 03:56:10 2026
+
+
+ Performance counter stats for 'taskset -c 2 ./out/graph_traverse --write 50 graphs/graph-rand-1M.bin':
+
+          1,682.43 msec task-clock                                                            
+                17      context-switches                                                      
+                 1      cpu-migrations                                                        
+               110      page-faults                                                           
+   <not supported>      cycles                                                                
+   <not supported>      instructions                                                          
+   <not supported>      cache-references                                                      
+   <not supported>      cache-misses                                                          
+   <not supported>      dTLB-load-misses                                                      
+   <not supported>      dTLB-store-misses                                                     
+
+       1.685151431 seconds time elapsed
+
+       0.340992000 seconds user
+       1.341969000 seconds sys
+
+
+# started on Sun Oct 18 03:56:12 2026
+
+
+ Performance counter stats for 'taskset -c 2 ./out/graph_traverse --write 5 graphs/graph-rand-10M.bin':
+
+          1,720.78 msec task-clock                                                            
+                19      context-switches                                                      
+                 1      cpu-migrations                                                        
+               111      page-faults                                                           
+   <not supported>      cycles                                                                
+   <not supported>      instructions                                                          
+   <not supported>      cache-references                                                      
+   <not supported>      cache-misses                                                          
+   <not supported>      dTLB-load-misses                                                      
+   <not supported>      dTLB-store-misses                                                     
+
+       1.722324572 seconds time elapsed
+
+       0.363251000 seconds user
+       1.357940000 seconds sys
+
+
+# started on Sun Oct 18 03:56:13 2026
+
+
+ Performance counter stats for 'taskset -c 2 ./out/graph_traverse_mmap --write 2000 graphs/graph-rand-1M.bin':
+
+          1,448.79 msec task-clock                                                            
+                10      context-switches                                                      
+                 0      cpu-migrations                                                        
+           544,109      page-faults                                                           
+   <not supported>      cycles                                                                
+   <not supported>      instructions                                                          
+   <not supported>      cache-references                                                      
+   <not supported>      cache-misses                                                          
+   <not supported>      dTLB-load-misses                                                      
+   <not supported>      dTLB-store-misses                                                     
+
+       1.449165861 seconds time elapsed
+
+       1.152060000 seconds user
+       0.297015000 seconds sys
+
+
+# started on Sun Oct 18 03:56:15 2026
+
+
+ Performance counter stats for 'taskset -c 2 ./out/graph_traverse_mmap --write 200 graphs/graph-rand-10M.bin':
+
+          1,703.72 msec task-clock                                                            
+                11      context-switches                                                      
+                 1      cpu-migrations                                                        
+           544,109      page-faults                                                           
+   <not supported>      cycles                                                                
+   <not supported>      instructions                                                          
+   <not supported>      cache-references                                                      
+   <not supported>      cache-misses                                                          
+   <not supported>      dTLB-load-misses                                                      
+   <not supported>      dTLB-store-misses                                                     
+
+       1.704087688 seconds time elapsed
+
+       1.409017000 seconds user
+       0.295003000 seconds sys
+
+
+=== 3. Quiet vs noisy (stress-ng on all 4 CPUs) ===
+QUIET taskset -c 2 ./out/graph_traverse --write 5 graphs/graph-rand-10M.bin | wall=1.70 user=0.35 sys=1.35 vcs=1 ics=15
+QUIET taskset -c 2 ./out/graph_traverse --write 5 graphs/graph-rand-10M.bin | wall=1.70 user=0.35 sys=1.35 vcs=1 ics=13
+QUIET taskset -c 2 ./out/graph_traverse --write 5 graphs/graph-rand-10M.bin | wall=1.69 user=0.34 sys=1.35 vcs=1 ics=17
+NOISY taskset -c 2 ./out/graph_traverse --write 5 graphs/graph-rand-10M.bin | wall=2.72 user=0.37 sys=1.64 vcs=1 ics=259
+NOISY taskset -c 2 ./out/graph_traverse --write 5 graphs/graph-rand-10M.bin | wall=2.77 user=0.41 sys=1.60 vcs=1 ics=266
+NOISY taskset -c 2 ./out/graph_traverse --write 5 graphs/graph-rand-10M.bin | wall=2.54 user=0.41 sys=1.60 vcs=1 ics=180

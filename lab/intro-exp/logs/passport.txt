@@ -1,0 +1,158 @@
+===== $ date
+Sun Oct 18 05:26:52 AM MSK 2026
+
+===== $ systemd-detect-virt
+qemu
+
+===== $ uname -a
+Linux afi-linux 7.0.0-38-generic #38-Ubuntu SMP PREEMPT_DYNAMIC Fri Sep  4 09:28:02 UTC 2026 aarch64 GNU/Linux
+
+===== $ cat /etc/os-release
+PRETTY_NAME="Ubuntu 26.04.1 LTS"
+NAME="Ubuntu"
+VERSION_ID="26.04"
+VERSION="26.04.1 LTS (Resolute Raccoon)"
+VERSION_CODENAME=resolute
+ID=ubuntu
+ID_LIKE=debian
+HOME_URL="https://www.ubuntu.com/"
+SUPPORT_URL="https://help.ubuntu.com/"
+BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
+PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
+UBUNTU_CODENAME=resolute
+LOGO=ubuntu-logo
+
+===== $ nproc
+4
+
+===== $ lscpu
+Architecture:                            aarch64
+CPU op-mode(s):                          64-bit
+Byte Order:                              Little Endian
+CPU(s):                                  4
+On-line CPU(s) list:                     0-3
+Vendor ID:                               Apple
+Model name:                              -
+Model:                                   0
+Thread(s) per core:                      1
+Core(s) per socket:                      4
+Socket(s):                               1
+Stepping:                                0x0
+BogoMIPS:                                48.00
+Flags:                                   fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm jscvt fcma lrcpc dcpop sha3 asimddp sha512 asimdfhm dit uscat ilrcpc flagm sb paca pacg dcpodp flagm2 frint bf16 bti
+NUMA node(s):                            1
+NUMA node0 CPU(s):                       0-3
+Vulnerability Gather data sampling:      Not affected
+Vulnerability Ghostwrite:                Not affected
+Vulnerability Indirect target selection: Not affected
+Vulnerability Itlb multihit:             Not affected
+Vulnerability L1tf:                      Not affected
+Vulnerability Mds:                       Not affected
+Vulnerability Meltdown:                  Not affected
+Vulnerability Mmio stale data:           Not affected
+Vulnerability Old microcode:             Not affected
+Vulnerability Reg file data sampling:    Not affected
+Vulnerability Retbleed:                  Not affected
+Vulnerability Spec rstack overflow:      Not affected
+Vulnerability Spec store bypass:         Vulnerable
+Vulnerability Spectre v1:                Mitigation; __user pointer sanitization
+Vulnerability Spectre v2:                Mitigation; CSV2, but not BHB
+Vulnerability Srbds:                     Not affected
+Vulnerability Tsa:                       Not affected
+Vulnerability Tsx async abort:           Not affected
+Vulnerability Vmscape:                   Not affected
+
+===== $ lscpu -e
+CPU NODE SOCKET CORE L1d:L1i:L2 ONLINE
+  0    0      0    0 0:0:0         yes
+  1    0      0    1 0:0:0         yes
+  2    0      0    2 0:0:0         yes
+  3    0      0    3 0:0:0         yes
+
+===== $ numactl --hardware
+available: 1 nodes (0)
+node 0 cpus: 0 1 2 3
+node 0 size: 3380 MB
+node 0 free: 262 MB
+node distances:
+node     0 
+   0:   10 
+
+===== $ free -h
+               total        used        free      shared  buff/cache   available
+Mem:           3.3Gi       1.8Gi       262Mi        99Mi       1.5Gi       1.5Gi
+Swap:          3.8Gi       268Mi       3.5Gi
+
+===== $ getconf PAGESIZE
+4096
+
+===== $ lsblk -d -o NAME,ROTA,SIZE,MODEL,TRAN
+NAME   ROTA   SIZE MODEL       TRAN
+loop0     1  61.9M             
+loop1     1     4K             
+loop2     1  61.8M             
+loop3     1 247.5M             
+loop4     1  90.7M             
+loop5     1  90.7M             
+loop6     1 552.9M             
+loop7     1 188.2M             
+loop8     1  91.7M             
+loop9     1  73.7M             
+loop10    1  10.9M             
+loop11    1  79.9M             
+loop12    1  38.6M             
+loop13    1  17.5M             
+loop14    1  43.4M             
+loop15    1   804K             
+sr0       0  1024M QEMU CD-ROM usb
+vda       1    25G             virtio
+
+===== $ cat /sys/block/vda/queue/rotational
+1
+
+===== $ cat /sys/block/vda/queue/scheduler
+[none] mq-deadline 
+
+===== $ df -hT .
+Filesystem     Type  Size  Used Avail Use% Mounted on
+/dev/vda2      ext4   24G   14G  9.2G  59% /
+
+===== $ ls /sys/devices/system/cpu/cpu0/cpufreq
+ls: cannot access '/sys/devices/system/cpu/cpu0/cpufreq': No such file or directory
+
+===== $ sudo lshw -short -class processor -class memory -class disk
+H/W path              Device      Class          Description
+============================================================
+/0/400                            processor      CPU
+/0/1000                           memory         4GiB System Memory
+/0/1000/0                         memory         4GiB DIMM RAM
+/0/0                              memory         96KiB BIOS
+/0/100/4/0/4/1/0.0.0  /dev/cdrom  disk           QEMU CD-ROM
+/0/100/6/0            /dev/vda    disk           26GB Virtual I/O device
+
+===== $ sudo smartctl -a /dev/vda
+smartctl 7.5 2025-04-30 r5714 [aarch64-linux-7.0.0-38-generic] (local build)
+Copyright (C) 2002-25, Bruce Allen, Christian Franke, www.smartmontools.org
+
+/dev/vda: Unable to detect device type
+Please specify device type with the -d option.
+
+Use smartctl -h to get a usage summary
+
+
+===== $ sysctl vm.dirty_ratio vm.dirty_background_ratio vm.dirty_expire_centisecs vm.swappiness kernel.perf_event_paranoid
+vm.dirty_ratio = 20
+vm.dirty_background_ratio = 10
+vm.dirty_expire_centisecs = 3000
+vm.swappiness = 60
+kernel.perf_event_paranoid = 1
+
+===== $ clang --version
+Ubuntu clang version 21.1.8 (6ubuntu1)
+Target: aarch64-unknown-linux-gnu
+Thread model: posix
+InstalledDir: /usr/lib/llvm-21/bin
+
+===== $ python3 --version
+Python 3.14.4
+

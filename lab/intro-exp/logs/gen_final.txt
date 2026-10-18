@@ -1,0 +1,8 @@
+  число вершин:        43689
+  root_index:          9668  (offset=232072)
+    uint64_t root_index;           /* индекс стартовой вершины обхода */
+  число вершин:        436905
+  root_index:          252929  (offset=6070336)
+    uint64_t root_index;           /* индекс стартовой вершины обхода */
+9cbbf5a3804a000af9cb1ff4398cc68bc55358b8972cc67bd93aa4d9129dc752  graphs/graph-rand-10M.bin
+6513e809b696580b1947799c440289aa2129eff6d0f404e0e7157fd84b3fc4b0  graphs/graph-rand-1M.bin

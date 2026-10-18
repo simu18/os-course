@@ -1,0 +1,21 @@
+Sun Oct 18 05:10:33 AM MSK 2026
+ 05:10:33 up 11:37,  1 user,  load average: 0.72, 0.25, 0.08
+               total        used        free      shared  buff/cache   available
+Mem:           3.3Gi       1.8Gi       227Mi        99Mi       1.5Gi       1.5Gi
+Swap:          3.8Gi       268Mi       3.5Gi
+top - 05:10:33 up 11:37,  1 user,  load average: 0.67, 0.24, 0.08
+Tasks: 212 total,   1 running, 211 sleeping,   0 stopped,   0 zombie
+%Cpu(s):  4.8 us,  0.0 sy,  0.0 ni, 95.2 id,  0.0 wa,  0.0 hi,  0.0 si,  0.0 st 
+MiB Mem :   3380.7 total,    227.8 free,   1827.8 used,   1583.3 buff/cache     
+MiB Swap:   3892.0 total,   3623.3 free,    268.7 used.   1552.9 avail Mem 
+
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+      1 root      20   0   27556  14600   8372 S   0.0   0.4   0:04.54 systemd
+      2 root      20   0       0      0      0 S   0.0   0.0   0:00.11 kthreadd
+      3 root      20   0       0      0      0 S   0.0   0.0   0:00.00 pool_wo+
+      4 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker+
+      5 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker+
+      6 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker+
+      7 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker+
+      8 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker+
+./snapshot.sh: line 9: fincore: command not found
