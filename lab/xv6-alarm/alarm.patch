@@ -1,0 +1,522 @@
+diff --git a/.github/workflows/UserTests.yml b/.github/workflows/UserTests.yml
+index be68624..eef1a50 100644
+--- a/.github/workflows/UserTests.yml
++++ b/.github/workflows/UserTests.yml
+@@ -38,6 +38,10 @@ jobs:
+         if: ${{ github.head_ref == 'lab-3' }}
+         run: sh ./ci/test/run.sh cowtest lazytests
+ 
++      - name: Test Alarm
++        if: ${{ github.head_ref == 'lab-alarm' }}
++        run: sh ./ci/test/run.sh alarmtest
++
+       - name: Test Basic Quick
+         run: ./test-xv6.py -q usertests
+ 
+diff --git a/Makefile b/Makefile
+index 4c1d0bd..48404f3 100644
+--- a/Makefile
++++ b/Makefile
+@@ -167,6 +167,8 @@ UPROGS=\
+ 	$U/_alloctest\
+ 	$U/_cowtest\
+ 	$U/_lazytests\
++	$U/_alarmtest\
++	$U/_alarmdemo\
+ 
+ fs.img: mkfs/mkfs README $(UPROGS)
+ 	mkfs/mkfs fs.img README $(UPROGS)
+diff --git a/ci/test/main.py b/ci/test/main.py
+index 1dd2705..76b963f 100644
+--- a/ci/test/main.py
++++ b/ci/test/main.py
+@@ -2,7 +2,7 @@ from argparse import ArgumentParser
+ import sys
+ 
+ from suite.usertests import Xv6UserTestSuite
+-from suite.custom import DUMPTESTS, DUMP2TESTS, ALLOCTEST, COWTEST, LAZYTESTS
++from suite.custom import DUMPTESTS, DUMP2TESTS, ALLOCTEST, COWTEST, LAZYTESTS, ALARMTEST
+ from test import assert_eq
+ from qemu import Qemu
+ 
+@@ -16,6 +16,7 @@ SUITES = {
+         ALLOCTEST,
+         COWTEST,
+         LAZYTESTS,
++        ALARMTEST,
+     )
+ }
+ 
+diff --git a/ci/test/suite/custom.py b/ci/test/suite/custom.py
+index aff4ec7..fd38a41 100644
+--- a/ci/test/suite/custom.py
++++ b/ci/test/suite/custom.py
+@@ -289,3 +289,20 @@ LAZYTESTS = SimpleSuite(
+     ],
+     epilogue = ["ALL TESTS PASSED"],
+ )
++
++
++ALARMTEST = SimpleSuite(
++    name = "alarmtest",
++    prologue = [],
++    tests = [
++        PatternTest(
++            name = f"test{n}",
++            timeout = timedelta(seconds = 30),
++            patterns = [
++                f"test{n} start",
++                f"test{n} passed.*",
++            ],
++        ) for n in range(6)
++    ],
++    epilogue = ["alarmtest finished"],
++)
+diff --git a/kernel/exec.c b/kernel/exec.c
+index 8c9673f..a604865 100644
+--- a/kernel/exec.c
++++ b/kernel/exec.c
+@@ -137,6 +137,12 @@ kexec(char *path, char **argv)
+   p->trapframe->sp = sp;         // initial stack pointer
+   proc_freepagetable(oldpagetable, oldsz);
+ 
++  // the old handler address means nothing in the new program: turn alarm off.
++  p->alarm_interval = 0;
++  p->alarm_handler = 0;
++  p->alarm_ticks = 0;
++  p->alarm_inhandler = 0;
++
+   return argc; // this ends up in a0, the first argument to main(argc, argv)
+ 
+ bad:
+diff --git a/kernel/proc.c b/kernel/proc.c
+index f4c1668..0cfc915 100644
+--- a/kernel/proc.c
++++ b/kernel/proc.c
+@@ -146,6 +146,12 @@ found:
+   p->context.ra = (uint64)forkret;
+   p->context.sp = p->kstack + PGSIZE;
+ 
++  // no alarm in a new process (fork does not inherit it).
++  p->alarm_interval = 0;
++  p->alarm_handler = 0;
++  p->alarm_ticks = 0;
++  p->alarm_inhandler = 0;
++
+   return p;
+ }
+ 
+diff --git a/kernel/proc.h b/kernel/proc.h
+index 5603697..a93f8f3 100644
+--- a/kernel/proc.h
++++ b/kernel/proc.h
+@@ -101,4 +101,11 @@ struct proc {
+   struct file *ofile[NOFILE];  // Open files
+   struct inode *cwd;           // Current directory
+   char name[16];               // Process name (debugging)
++
++  // alarm (sigalarm/sigreturn). private to the process.
++  int alarm_interval;        // fire every alarm_interval ticks; 0 = off
++  uint64 alarm_handler;      // user address of the handler function
++  int alarm_ticks;           // ticks passed since the last fire
++  int alarm_inhandler;       // 1 while the handler runs (no re-entry)
++  struct trapframe alarm_tf; // user registers saved before the handler
+ };
+diff --git a/kernel/syscall.c b/kernel/syscall.c
+index 1800f20..2dd0736 100644
+--- a/kernel/syscall.c
++++ b/kernel/syscall.c
+@@ -103,6 +103,8 @@ extern uint64 sys_link(void);
+ extern uint64 sys_mkdir(void);
+ extern uint64 sys_close(void);
+ extern uint64 sys_sync(void);
++extern uint64 sys_sigalarm(void);
++extern uint64 sys_sigreturn(void);
+ 
+ // An array mapping syscall numbers from syscall.h
+ // to the function that handles the system call.
+@@ -130,6 +132,8 @@ static uint64 (*syscalls[])(void) = {
+   [SYS_mkdir]   = sys_mkdir,
+   [SYS_close]   = sys_close,
+   [SYS_sync]    = sys_sync,
++  [SYS_sigalarm]  = sys_sigalarm,
++  [SYS_sigreturn] = sys_sigreturn,
+   // clang-format on
+ };
+ 
+diff --git a/kernel/syscall.h b/kernel/syscall.h
+index 5a4a39f..566e333 100644
+--- a/kernel/syscall.h
++++ b/kernel/syscall.h
+@@ -1,23 +1,25 @@
+ // System call numbers
+-#define SYS_fork   1
+-#define SYS_exit   2
+-#define SYS_wait   3
+-#define SYS_pipe   4
+-#define SYS_read   5
+-#define SYS_kill   6
+-#define SYS_exec   7
+-#define SYS_fstat  8
+-#define SYS_chdir  9
+-#define SYS_dup    10
+-#define SYS_getpid 11
+-#define SYS_sbrk   12
+-#define SYS_pause  13
+-#define SYS_uptime 14
+-#define SYS_open   15
+-#define SYS_write  16
+-#define SYS_mknod  17
+-#define SYS_unlink 18
+-#define SYS_link   19
+-#define SYS_mkdir  20
+-#define SYS_close  21
+-#define SYS_sync   22
++#define SYS_fork      1
++#define SYS_exit      2
++#define SYS_wait      3
++#define SYS_pipe      4
++#define SYS_read      5
++#define SYS_kill      6
++#define SYS_exec      7
++#define SYS_fstat     8
++#define SYS_chdir     9
++#define SYS_dup       10
++#define SYS_getpid    11
++#define SYS_sbrk      12
++#define SYS_pause     13
++#define SYS_uptime    14
++#define SYS_open      15
++#define SYS_write     16
++#define SYS_mknod     17
++#define SYS_unlink    18
++#define SYS_link      19
++#define SYS_mkdir     20
++#define SYS_close     21
++#define SYS_sync      22
++#define SYS_sigalarm  23
++#define SYS_sigreturn 24
+diff --git a/kernel/sysproc.c b/kernel/sysproc.c
+index cd25557..c763b19 100644
+--- a/kernel/sysproc.c
++++ b/kernel/sysproc.c
+@@ -110,3 +110,40 @@ sys_uptime(void)
+   release(&tickslock);
+   return xticks;
+ }
++
++// sigalarm(ticks, handler): call handler every `ticks` timer ticks
++// of this process. sigalarm(0, 0) turns the alarm off.
++uint64
++sys_sigalarm(void)
++{
++  int interval;
++  uint64 handler;
++  struct proc *p = myproc();
++
++  argint(0, &interval);
++  argaddr(1, &handler);
++  if (interval < 0)
++    return -1;
++
++  p->alarm_interval = interval;
++  p->alarm_handler = handler;
++  p->alarm_ticks = 0;
++  return 0;
++}
++
++// sigreturn(): called by the handler at its end. restore the registers
++// saved in usertrap(), so the program continues where it was interrupted.
++uint64
++sys_sigreturn(void)
++{
++  struct proc *p = myproc();
++
++  if (!p->alarm_inhandler)
++    return -1;
++
++  *p->trapframe = p->alarm_tf;
++  p->alarm_inhandler = 0;
++  // syscall() writes our return value into a0. return the saved a0,
++  // so the interrupted code gets its own a0 back unchanged.
++  return p->trapframe->a0;
++}
+diff --git a/kernel/trap.c b/kernel/trap.c
+index 00e99bc..a447a11 100644
+--- a/kernel/trap.c
++++ b/kernel/trap.c
+@@ -81,6 +81,19 @@ usertrap(void)
+   if (killed(p))
+     kexit(-1);
+ 
++  // alarm: count timer ticks this process spent in user mode.
++  if (which_dev == 2 && p->alarm_interval > 0) {
++    p->alarm_ticks++;
++    if (p->alarm_ticks >= p->alarm_interval && !p->alarm_inhandler) {
++      p->alarm_ticks = 0;
++      p->alarm_inhandler = 1;
++      // save every user register, so sigreturn can resume the program.
++      p->alarm_tf = *p->trapframe;
++      // return to user space at the handler instead of the old pc.
++      p->trapframe->epc = p->alarm_handler;
++    }
++  }
++
+   // give up the CPU if this is a timer interrupt.
+   if (which_dev == 2)
+     yield();
+diff --git a/user/alarmdemo.c b/user/alarmdemo.c
+new file mode 100644
+index 0000000..9ac94f1
+--- /dev/null
++++ b/user/alarmdemo.c
+@@ -0,0 +1,37 @@
++// Visual demo of sigalarm/sigreturn.
++// usage: alarmdemo [ticks]   (default 5)
++// The main loop prints dots. Every `ticks` timer ticks the kernel
++// interrupts it and runs handler(), which prints "alarm!".
++
++#include "kernel/types.h"
++#include "user/user.h"
++
++static volatile int n; // how many times the handler ran
++
++static void
++handler(void)
++{
++  n++;
++  printf("\nalarm! %d\n", n);
++  sigreturn(); // go back to the place where main() was interrupted
++}
++
++int
++main(int argc, char *argv[])
++{
++  int ticks = 5;
++  if (argc > 1)
++    ticks = atoi(argv[1]);
++
++  printf("alarmdemo: handler every %d ticks\n", ticks);
++  sigalarm(ticks, handler);
++
++  for (int i = 0; n < 5; i++) {
++    if (i % 10000000 == 0)
++      write(1, ".", 1);
++  }
++
++  sigalarm(0, 0); // turn the alarm off
++  printf("\nalarmdemo: done, %d alarms\n", n);
++  exit(0);
++}
+diff --git a/user/alarmtest.c b/user/alarmtest.c
+new file mode 100644
+index 0000000..81f4b38
+--- /dev/null
++++ b/user/alarmtest.c
+@@ -0,0 +1,183 @@
++// Tests for the sigalarm(ticks, handler) / sigreturn() system calls.
++
++#include "kernel/types.h"
++#include "user/user.h"
++
++static volatile int count; // how many times a handler ran
++static volatile int depth; // how many handlers run right now
++static volatile int bad;   // set to 1 if something went wrong
++static volatile int fired; // for test3
++
++// spin in user mode for about n timer ticks.
++static void
++spin(int n)
++{
++  int t0 = uptime();
++  while (uptime() - t0 < n)
++    ;
++}
++
++static void
++periodic(void)
++{
++  count++;
++  sigreturn();
++}
++
++// test0: the handler is called at all.
++static void
++test0(void)
++{
++  printf("test0 start\n");
++  count = 0;
++  sigalarm(2, periodic);
++  int t0 = uptime();
++  while (count == 0 && uptime() - t0 < 100) // give up after ~10 seconds
++    ;
++  sigalarm(0, 0);
++  if (count > 0)
++    printf("test0 passed (%d alarms)\n", count);
++  else
++    printf("test0 failed: the handler was never called\n");
++}
++
++// test1: after each handler the program continues exactly where it was,
++// with all registers unchanged, and the alarm fires again and again.
++static void
++test1(void)
++{
++  printf("test1 start\n");
++  count = 0;
++  uint64 a = 0, b = 0, i;
++  sigalarm(2, periodic);
++  int t0 = uptime();
++  // give up after ~30 seconds. uptime() is checked rarely, so most of
++  // the time the loop runs only user code that the alarm can interrupt.
++  for (i = 0; count < 10; i++) {
++    if (i % 1000000 == 0 && uptime() - t0 > 300)
++      break;
++    a += i;     // a, b and i live in registers. if the alarm breaks
++    b += 3 * i; // a register, the check after the loop fails.
++  }
++  sigalarm(0, 0);
++  if (count < 10)
++    printf("test1 failed: only %d alarms\n", count);
++  else if (a != i * (i - 1) / 2 || b != 3 * a)
++    printf("test1 failed: registers changed\n");
++  else
++    printf("test1 passed (%d alarms)\n", count);
++}
++
++static void
++slow_handler(void)
++{
++  depth++;
++  if (depth > 1)
++    bad = 1; // the kernel called us again before we returned
++  count++;
++  spin(5); // longer than the alarm interval
++  depth--;
++  sigreturn();
++}
++
++// test2: the kernel must not call the handler again while it still runs.
++static void
++test2(void)
++{
++  printf("test2 start\n");
++  count = 0;
++  depth = 0;
++  bad = 0;
++  sigalarm(1, slow_handler);
++  spin(30);
++  sigalarm(0, 0);
++  if (bad)
++    printf("test2 failed: handler re-entered\n");
++  else if (count == 0)
++    printf("test2 failed: handler was never called\n");
++  else
++    printf("test2 passed (%d alarms)\n", count);
++}
++
++static void
++flag_handler(void)
++{
++  fired = 1;
++  sigreturn();
++}
++
++// test3: sigreturn() must give back the a0 register of the interrupted
++// code (syscall() writes the return value into a0).
++static void
++test3(void)
++{
++  printf("test3 start\n");
++  uint64 r;
++  fired = 0;
++  sigalarm(1, flag_handler);
++  // put a magic value in a0 and loop (only in registers) until the
++  // handler has run, then read a0 back.
++  asm volatile("li a0, 0xac\n"
++               "1: lw t0, 0(%1)\n"
++               "beqz t0, 1b\n"
++               "mv %0, a0\n"
++               : "=r"(r)
++               : "r"(&fired)
++               : "a0", "t0", "memory");
++  sigalarm(0, 0);
++  if (r != 0xac)
++    printf("test3 failed: a0 = 0x%lx, want 0xac\n", r);
++  else
++    printf("test3 passed\n");
++}
++
++// test4: sigalarm(0, 0) turns the alarm off.
++static void
++test4(void)
++{
++  printf("test4 start\n");
++  count = 0;
++  sigalarm(1, periodic);
++  sigalarm(0, 0);
++  count = 0;
++  spin(10);
++  if (count != 0)
++    printf("test4 failed: handler called after sigalarm(0, 0)\n");
++  else
++    printf("test4 passed\n");
++}
++
++// test5: a child made by fork() does not get the parent's alarm.
++static void
++test5(void)
++{
++  printf("test5 start\n");
++  count = 0;
++  sigalarm(1, periodic);
++  int pid = fork();
++  if (pid == 0) {
++    count = 0; // the parent may have got an alarm just before fork()
++    spin(10);
++    exit(count == 0 ? 0 : 1);
++  }
++  sigalarm(0, 0);
++  int status = -1;
++  wait(&status);
++  if (status != 0)
++    printf("test5 failed: child got the alarm\n");
++  else
++    printf("test5 passed\n");
++}
++
++int
++main(int argc, char *argv[])
++{
++  test0();
++  test1();
++  test2();
++  test3();
++  test4();
++  test5();
++  printf("alarmtest finished\n");
++  exit(0);
++}
+diff --git a/user/user.h b/user/user.h
+index 29aad59..66d2301 100644
+--- a/user/user.h
++++ b/user/user.h
+@@ -25,6 +25,8 @@ char *sys_sbrk(int, int);
+ int pause(int);
+ int uptime(void);
+ int sync(void);
++int sigalarm(int ticks, void (*handler)());
++int sigreturn(void);
+ 
+ // ulib.c
+ int stat(const char *, struct stat *);
+diff --git a/user/usys.pl b/user/usys.pl
+index 4d054e8..f8ca21b 100755
+--- a/user/usys.pl
++++ b/user/usys.pl
+@@ -43,3 +43,5 @@ entry("sbrk");
+ entry("pause");
+ entry("uptime");
+ entry("sync");
++entry("sigalarm");
++entry("sigreturn");
