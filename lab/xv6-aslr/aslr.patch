@@ -1,0 +1,1142 @@
+diff --git a/.github/workflows/UserTests.yml b/.github/workflows/UserTests.yml
+index be68624..674b23e 100644
+--- a/.github/workflows/UserTests.yml
++++ b/.github/workflows/UserTests.yml
+@@ -38,6 +38,10 @@ jobs:
+         if: ${{ github.head_ref == 'lab-3' }}
+         run: sh ./ci/test/run.sh cowtest lazytests
+ 
++      - name: Test ASLR
++        if: ${{ github.head_ref == 'lab-aslr' }}
++        run: sh ./ci/test/run.sh aslrtest
++
+       - name: Test Basic Quick
+         run: ./test-xv6.py -q usertests
+ 
+diff --git a/.gitignore b/.gitignore
+index 1884fc3..b992f47 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -6,6 +6,7 @@ _*
+ *.sym
+ *.img
+ /mkfs/mkfs
++/mkfs/relocs
+ /kernel/kernel
+ /user/usys.S
+ .gdbinit
+diff --git a/Makefile b/Makefile
+index 4c1d0bd..d311fc5 100644
+--- a/Makefile
++++ b/Makefile
+@@ -12,6 +12,7 @@ OBJS = \
+   $K/string.o \
+   $K/main.o \
+   $K/vm.o \
++  $K/random.o \
+   $K/proc.o \
+   $K/swtch.o \
+   $K/trampoline.o \
+@@ -105,8 +106,24 @@ tags: $(OBJS)
+ 
+ ULIB = $U/ulib.o $U/usys.o $U/printf.o $U/umalloc.o
+ 
+-_%: %.o $(ULIB) $U/user.ld
+-	$(LD) $(LDFLAGS) -T $U/user.ld -o $@ $< $(ULIB)
++# ASLR: user programs keep their relocations (--emit-relocs), so exec()
++# can load them at a random address and fix their absolute pointers.
++# --no-relax: relaxation could turn pc-relative code into code with
++# absolute addresses, which would break when the program is moved.
++# mkfs/relocs checks the relocations and keeps only the ones exec()
++# needs; objcopy then drops the relocations for debug info and the
++# compiler's local labels (.L*) that --emit-relocs kept, and packs the
++# file (fs.img is small, and one file can be at most 268 KB).
++ULDFLAGS = --no-relax --emit-relocs
++define aslrprep
++	mkfs/relocs $(1)
++	$(OBJCOPY) --remove-section='.rela.debug*' $(1)
++	$(OBJCOPY) --discard-locals $(1)
++endef
++
++_%: %.o $(ULIB) $U/user.ld mkfs/relocs
++	$(LD) $(LDFLAGS) $(ULDFLAGS) -T $U/user.ld -o $@ $< $(ULIB)
++	$(call aslrprep,$@)
+ 	$(OBJDUMP) -S $@ > $*.asm
+ 	$(OBJDUMP) -t $@ | sed '1,/SYMBOL TABLE/d; s/ .* / /; /^$$/d' > $*.sym
+ 
+@@ -116,10 +133,11 @@ $U/usys.S : $U/usys.pl
+ $U/usys.o : $U/usys.S
+ 	$(CC) $(CFLAGS) -c -o $U/usys.o $U/usys.S
+ 
+-$U/_forktest: $U/forktest.o $(ULIB)
++$U/_forktest: $U/forktest.o $(ULIB) mkfs/relocs
+ 	# forktest has less library code linked in - needs to be small
+ 	# in order to be able to max out the proc table.
+-	$(LD) $(LDFLAGS) -N -e main -Ttext 0 -o $U/_forktest $U/forktest.o $U/ulib.o $U/usys.o
++	$(LD) $(LDFLAGS) $(ULDFLAGS) -N -e main -Ttext 0 -o $U/_forktest $U/forktest.o $U/ulib.o $U/usys.o
++	$(call aslrprep,$U/_forktest)
+ 	$(OBJDUMP) -S $U/_forktest > $U/forktest.asm
+ 
+ $U/dumptests.o: $U/dumptests.S $U/dumptests.c $K/syscall.h
+@@ -135,6 +153,9 @@ $U/dump2tests.o: $U/dump2tests.S $U/dump2tests.c $K/syscall.h
+ mkfs/mkfs: mkfs/mkfs.c $K/fs.h $K/param.h
+ 	gcc -Wno-unknown-attributes -I. -o mkfs/mkfs mkfs/mkfs.c
+ 
++mkfs/relocs: mkfs/relocs.c $K/elf.h
++	gcc -Wno-unknown-attributes -I. -o mkfs/relocs mkfs/relocs.c
++
+ # Prevent deletion of intermediate files, e.g. cat.o, after first build, so
+ # that disk image changes after first build are persistent until clean.  More
+ # details:
+@@ -167,6 +188,9 @@ UPROGS=\
+ 	$U/_alloctest\
+ 	$U/_cowtest\
+ 	$U/_lazytests\
++	$U/_aslrtest\
++	$U/_aslrdemo\
++	$U/_norand\
+ 
+ fs.img: mkfs/mkfs README $(UPROGS)
+ 	mkfs/mkfs fs.img README $(UPROGS)
+@@ -177,7 +201,7 @@ clean:
+ 	rm -f *.tex *.dvi *.idx *.aux *.log *.ind *.ilg \
+ 	*/*.o */*.d */*.asm */*.sym \
+ 	$K/kernel fs.img \
+-	mkfs/mkfs .gdbinit \
++	mkfs/mkfs mkfs/relocs .gdbinit \
+         $U/usys.S \
+ 	$(UPROGS)
+ 
+diff --git a/ci/test/main.py b/ci/test/main.py
+index 1dd2705..0843570 100644
+--- a/ci/test/main.py
++++ b/ci/test/main.py
+@@ -2,7 +2,7 @@ from argparse import ArgumentParser
+ import sys
+ 
+ from suite.usertests import Xv6UserTestSuite
+-from suite.custom import DUMPTESTS, DUMP2TESTS, ALLOCTEST, COWTEST, LAZYTESTS
++from suite.custom import DUMPTESTS, DUMP2TESTS, ALLOCTEST, COWTEST, LAZYTESTS, ASLRTEST
+ from test import assert_eq
+ from qemu import Qemu
+ 
+@@ -16,6 +16,7 @@ SUITES = {
+         ALLOCTEST,
+         COWTEST,
+         LAZYTESTS,
++        ASLRTEST,
+     )
+ }
+ 
+diff --git a/ci/test/suite/custom.py b/ci/test/suite/custom.py
+index aff4ec7..fc24296 100644
+--- a/ci/test/suite/custom.py
++++ b/ci/test/suite/custom.py
+@@ -289,3 +289,30 @@ LAZYTESTS = SimpleSuite(
+     ],
+     epilogue = ["ALL TESTS PASSED"],
+ )
++
++
++def aslr_patterns(i: int) -> list[str]:
++    if i == 4:
++        # the child that reads address 0 is killed by the kernel,
++        # which prints why: a load page fault (scause 0xd) at address 0.
++        return [
++            "test4 start",
++            r"usertrap\(\): unexpected scause 0xd pid=\d+",
++            r"\s*sepc=0x[0-9a-f]+ stval=0x0",
++            "test4 passed",
++        ]
++    return [f"test{i} start", f"test{i} passed"]
++
++
++ASLRTEST = SimpleSuite(
++    name = "aslrtest",
++    prologue = [],
++    tests = [
++        PatternTest(
++            name = f"test{i}",
++            timeout = timedelta(seconds = 60),
++            patterns = aslr_patterns(i),
++        ) for i in range(6)
++    ],
++    epilogue = ["aslrtest finished"],
++)
+diff --git a/kernel/defs.h b/kernel/defs.h
+index 7d6592d..5ec6688 100644
+--- a/kernel/defs.h
++++ b/kernel/defs.h
+@@ -27,6 +27,10 @@ void            consputc(int);
+ // exec.c
+ int             kexec(char*, char**);
+ 
++// random.c
++void            randinit(void);
++uint64          randbits(int);
++
+ // file.c
+ struct file*    filealloc(void);
+ void            fileclose(struct file*);
+diff --git a/kernel/elf.h b/kernel/elf.h
+index 5735abe..f1a4b78 100644
+--- a/kernel/elf.h
++++ b/kernel/elf.h
+@@ -2,6 +2,10 @@
+ 
+ #define ELF_MAGIC 0x464C457FU // "\x7FELF" in little endian
+ 
++// Values for elfhdr type
++#define ELF_TYPE_EXEC 2 // must be loaded at its link address
++#define ELF_TYPE_DYN  3 // can be loaded anywhere (marked by mkfs/relocs.c)
++
+ // File header
+ struct elfhdr {
+   uint magic; // must equal ELF_MAGIC
+@@ -36,6 +40,56 @@ struct proghdr {
+ // Values for Proghdr type
+ #define ELF_PROG_LOAD 1
+ 
++// Section header (exec reads them to find relocations).
++struct secthdr {
++  uint32 name;
++  uint32 type;
++  uint64 flags;
++  uint64 addr;
++  uint64 offset;
++  uint64 size;
++  uint32 link;
++  uint32 info; // for a RELA section: index of the section it patches
++  uint64 addralign;
++  uint64 entsize;
++};
++
++#define ELF_SHT_RELA  4 // section type: relocations with addends
++#define ELF_SHF_ALLOC 2 // section flag: loaded into memory
++
++// One relocation: "fix the value at address offset".
++struct rela {
++  uint64 offset; // link-time virtual address of the value to fix
++  uint64 info;   // low 32 bits: relocation type
++  uint64 addend;
++};
++
++#define ELF_R_TYPE(info) ((uint32)(info))
++
++// RISC-V relocation types (used by exec.c and mkfs/relocs.c).
++#define R_RISCV_NONE         0
++#define R_RISCV_64           2  // absolute 64-bit address: exec fixes it
++#define R_RISCV_BRANCH       16 // all the others below are relative to
++#define R_RISCV_JAL          17 // pc or a difference of two addresses
++#define R_RISCV_CALL         18 // inside the program, so they stay
++#define R_RISCV_CALL_PLT     19 // correct when the whole program moves
++#define R_RISCV_PCREL_HI20   23 // by the same amount.
++#define R_RISCV_PCREL_LO12_I 24
++#define R_RISCV_PCREL_LO12_S 25
++#define R_RISCV_ADD8         33
++#define R_RISCV_SUB64        40
++#define R_RISCV_ALIGN        43
++#define R_RISCV_RVC_BRANCH   44
++#define R_RISCV_RVC_JUMP     45
++#define R_RISCV_RELAX        51
++#define R_RISCV_SUB6         52
++#define R_RISCV_SET6         53
++#define R_RISCV_SET8         54
++#define R_RISCV_SET16        55
++#define R_RISCV_SET32        56
++#define R_RISCV_32_PCREL     57
++#define R_RISCV_PLT32        59
++
+ // Flag bits for Proghdr flags
+ #define ELF_PROG_FLAG_EXEC  1
+ #define ELF_PROG_FLAG_WRITE 2
+diff --git a/kernel/exec.c b/kernel/exec.c
+index 8c9673f..fbcf52a 100644
+--- a/kernel/exec.c
++++ b/kernel/exec.c
+@@ -8,6 +8,8 @@
+ #include "elf.h"
+ 
+ static int loadseg(pde_t *, uint64, struct inode *, uint, uint);
++static int relocate(pagetable_t, struct inode *, struct elfhdr *, uint64,
++                    uint64);
+ 
+ // map ELF permissions to PTE permission bits.
+ int
+@@ -30,6 +32,7 @@ kexec(char *path, char **argv)
+   char *s, *last;
+   int i, off;
+   uint64 argc, sz = 0, sp, ustack[MAXARG], stackbase;
++  uint64 base = 0, stacktop;
+   struct elfhdr elf;
+   struct inode *ip;
+   struct proghdr ph;
+@@ -56,6 +59,14 @@ kexec(char *path, char **argv)
+   if ((pagetable = proc_pagetable(p)) == 0)
+     goto bad;
+ 
++  // ASLR: the program is linked to run at address 0. if the file is
++  // marked "can be loaded anywhere" (ET_DYN, see mkfs/relocs.c), load
++  // it at a random page instead and fix its absolute addresses below.
++  // never at page 0, so that a null pointer access faults.
++  int aslr = !p->noaslr;
++  if (aslr && elf.type == ELF_TYPE_DYN)
++    base = (1 + randbits(ASLR_CODE_BITS)) * PGSIZE;
++
+   // Load program into memory.
+   for (i = 0, off = elf.phoff; i < elf.phnum; i++, off += sizeof(ph)) {
+     if (readi(ip, 0, (uint64)&ph, off, sizeof(ph)) != sizeof(ph))
+@@ -68,14 +79,21 @@ kexec(char *path, char **argv)
+       goto bad;
+     if (ph.vaddr % PGSIZE != 0)
+       goto bad;
++    uint64 va = base + ph.vaddr; // where this segment goes
++    if (va + ph.memsz < va || va + ph.memsz >= TRAPFRAME)
++      goto bad;
++    if (sz < va)
++      sz = va; // pages below the segment stay unmapped
+     uint64 sz1;
+-    if ((sz1 = uvmalloc(pagetable, sz, ph.vaddr + ph.memsz,
+-                        flags2perm(ph.flags))) == 0)
++    if ((sz1 = uvmalloc(pagetable, sz, va + ph.memsz, flags2perm(ph.flags))) ==
++        0)
+       goto bad;
+     sz = sz1;
+-    if (loadseg(pagetable, ph.vaddr, ip, ph.off, ph.filesz) < 0)
++    if (loadseg(pagetable, va, ip, ph.off, ph.filesz) < 0)
+       goto bad;
+   }
++  if (base != 0 && relocate(pagetable, ip, &elf, base, sz) < 0)
++    goto bad;
+   iunlockput(ip);
+   end_op();
+   ip = 0;
+@@ -87,6 +105,9 @@ kexec(char *path, char **argv)
+   // Make the first inaccessible as a stack guard.
+   // Use the rest as the user stack.
+   sz = PGROUNDUP(sz);
++  // ASLR: a random unmapped gap between the program and its stack.
++  if (aslr)
++    sz += randbits(ASLR_STACK_BITS) * PGSIZE;
+   uint64 sz1;
+   if ((sz1 = uvmalloc(pagetable, sz, sz + (USERSTACK + 1) * PGSIZE, PTE_W)) ==
+       0)
+@@ -129,12 +150,21 @@ kexec(char *path, char **argv)
+       last = s + 1;
+   safestrcpy(p->name, last, sizeof(p->name));
+ 
++  // ASLR: the heap (sbrk) starts a random distance above the stack.
++  // the pages in between belong to the process like the heap does:
++  // they get memory lazily, only if the program ever touches them.
++  stacktop = sz;
++  if (aslr)
++    sz += randbits(ASLR_HEAP_BITS) * PGSIZE;
++
+   // Commit to the user image.
+   oldpagetable = p->pagetable;
+   p->pagetable = pagetable;
+   p->sz = sz;
+-  p->trapframe->epc = elf.entry; // initial program counter = ulib.c:start()
+-  p->trapframe->sp = sp;         // initial stack pointer
++  p->lazystart = stacktop;
++  // initial program counter = ulib.c:start(), moved by base.
++  p->trapframe->epc = base + elf.entry;
++  p->trapframe->sp = sp; // initial stack pointer
+   proc_freepagetable(oldpagetable, oldsz);
+ 
+   return argc; // this ends up in a0, the first argument to main(argc, argv)
+@@ -174,3 +204,76 @@ loadseg(pagetable_t pagetable, uint64 va, struct inode *ip, uint offset,
+ 
+   return 0;
+ }
++
++// read section header number i of the ELF file.
++static int
++readsect(struct inode *ip, struct elfhdr *elf, uint i, struct secthdr *sh)
++{
++  if (i >= elf->shnum || elf->shentsize != sizeof(*sh))
++    return -1;
++  if (readi(ip, 0, (uint64)sh, elf->shoff + i * sizeof(*sh), sizeof(*sh)) !=
++      sizeof(*sh))
++    return -1;
++  return 0;
++}
++
++// apply one relocation to a program linked at 0 but loaded at base.
++// mkfs/relocs.c left only R_RISCV_64 in the file: an absolute 8-byte
++// address stored in memory, for example a pointer in an initialized
++// global array. the linker wrote it for base 0, so add base.
++static int
++fixone(pagetable_t pagetable, struct rela *r, uint64 base, uint64 sz)
++{
++  uint64 va, pa;
++
++  if (ELF_R_TYPE(r->info) != R_RISCV_64) {
++    printk("exec: relocation type %d not supported\n", ELF_R_TYPE(r->info));
++    return -1;
++  }
++  va = base + r->offset;
++  // inside the program, and aligned to 8, so it never crosses a page.
++  if (va < base || va + 8 > sz || va % 8 != 0)
++    return -1;
++  if ((pa = walkaddr(pagetable, va)) == 0)
++    return -1;
++  *(uint64 *)(pa + va % PGSIZE) += base;
++  return 0;
++}
++
++// the program in pagetable was linked to run at 0 but loaded at base.
++// apply the relocations of every loaded section (the ones for debug
++// info were removed at build time). sz is the end of the loaded
++// image. returns 0, or -1 on error.
++static int
++relocate(pagetable_t pagetable, struct inode *ip, struct elfhdr *elf,
++         uint64 base, uint64 sz)
++{
++  struct secthdr sh, target;
++  struct rela r[16]; // read 16 relocations at a time
++  uint64 off, n;
++
++  for (int i = 0; i < elf->shnum; i++) {
++    if (readsect(ip, elf, i, &sh) < 0)
++      return -1;
++    if (sh.type != ELF_SHT_RELA)
++      continue;
++    // the section these relocations patch must be loaded in memory.
++    if (readsect(ip, elf, sh.info, &target) < 0 ||
++        (target.flags & ELF_SHF_ALLOC) == 0)
++      continue;
++    if (sh.entsize != sizeof(struct rela))
++      return -1;
++    for (off = 0; off + sizeof(r[0]) <= sh.size; off += n * sizeof(r[0])) {
++      n = (sh.size - off) / sizeof(r[0]);
++      if (n > NELEM(r))
++        n = NELEM(r);
++      if (readi(ip, 0, (uint64)r, sh.offset + off, n * sizeof(r[0])) !=
++          n * sizeof(r[0]))
++        return -1;
++      for (int j = 0; j < n; j++)
++        if (fixone(pagetable, &r[j], base, sz) < 0)
++          return -1;
++    }
++  }
++  return 0;
++}
+diff --git a/kernel/main.c b/kernel/main.c
+index df58e32..c7db098 100644
+--- a/kernel/main.c
++++ b/kernel/main.c
+@@ -17,6 +17,7 @@ main()
+     printk("xv6 kernel is booting\n");
+     printk("\n");
+     kinit();            // physical page allocator
++    randinit();         // random numbers for ASLR
+     kvminit();          // create kernel page table
+     kvminithart();      // turn on paging
+     procinit();         // process table
+diff --git a/kernel/param.h b/kernel/param.h
+index 1d69801..7c8017f 100644
+--- a/kernel/param.h
++++ b/kernel/param.h
+@@ -12,3 +12,11 @@
+ #define FSSIZE      2000              // size of file system in blocks
+ #define MAXPATH     128               // maximum file path name
+ #define USERSTACK   1                 // user stack pages
++
++// ASLR: how many random bits each region of a new program gets.
++// Every region is shifted by a random number of whole pages.
++// The defaults keep the whole layout under 64 MiB, because the
++// standard usertests (sbrkmuch) expect the heap to start below 100 MiB.
++#define ASLR_CODE_BITS  13 // code+data base: 1..8192 pages (up to 32 MiB)
++#define ASLR_STACK_BITS 12 // unmapped gap before the stack (up to 16 MiB)
++#define ASLR_HEAP_BITS  12 // gap between stack and heap (up to 16 MiB)
+diff --git a/kernel/proc.c b/kernel/proc.c
+index f4c1668..00f46ee 100644
+--- a/kernel/proc.c
++++ b/kernel/proc.c
+@@ -146,6 +146,10 @@ found:
+   p->context.ra = (uint64)forkret;
+   p->context.sp = p->kstack + PGSIZE;
+ 
++  // ASLR on by default; exec() sets lazystart.
++  p->lazystart = 0;
++  p->noaslr = 0;
++
+   return p;
+ }
+ 
+@@ -250,6 +254,10 @@ growproc(int n)
+     sz = uvmdealloc(p->pagetable, sz, sz + n);
+   }
+   p->sz = sz;
++  // shrinking below the stack top moves lazystart down too, so that
++  // growing again lazily is still allowed.
++  if (p->lazystart > sz)
++    p->lazystart = sz;
+   return 0;
+ }
+ 
+@@ -274,6 +282,9 @@ kfork(void)
+     return -1;
+   }
+   np->sz = p->sz;
++  // the child has the same memory layout as the parent.
++  np->lazystart = p->lazystart;
++  np->noaslr = p->noaslr;
+ 
+   // copy saved user registers.
+   *(np->trapframe) = *(p->trapframe);
+diff --git a/kernel/proc.h b/kernel/proc.h
+index 5603697..159e09e 100644
+--- a/kernel/proc.h
++++ b/kernel/proc.h
+@@ -101,4 +101,8 @@ struct proc {
+   struct file *ofile[NOFILE];  // Open files
+   struct inode *cwd;           // Current directory
+   char name[16];               // Process name (debugging)
++
++  // ASLR. private to the process.
++  uint64 lazystart; // end of the stack; only [lazystart, sz) is lazy
++  int noaslr;       // 1: exec() does not randomize (inherited by fork)
+ };
+diff --git a/kernel/random.c b/kernel/random.c
+new file mode 100644
+index 0000000..425d689
+--- /dev/null
++++ b/kernel/random.c
+@@ -0,0 +1,48 @@
++// Pseudo-random numbers for ASLR.
++//
++// QEMU's virt machine has no hardware random number generator that
++// xv6 can use, so this is xorshift64* seeded from the time CSR (the
++// number of timer cycles since power on). Every call also mixes in
++// the current time, so the numbers depend on exactly when each
++// program is started. This is good enough to make addresses differ
++// between runs, but it is not cryptographically strong.
++
++#include "types.h"
++#include "param.h"
++#include "riscv.h"
++#include "spinlock.h"
++#include "defs.h"
++
++static struct spinlock randlock;
++static uint64 state;
++
++void
++randinit(void)
++{
++  initlock(&randlock, "rand");
++  state = r_time() ^ 0x9E3779B97F4A7C15ULL; // the constant avoids state 0
++}
++
++// return a random number in [0, 2^bits).
++uint64
++randbits(int bits)
++{
++  uint64 x;
++
++  if (bits <= 0)
++    return 0;
++
++  acquire(&randlock);
++  state ^= r_time(); // new entropy: the exact moment of this call
++  x = state;
++  x ^= x >> 12; // xorshift64* step
++  x ^= x << 25;
++  x ^= x >> 27;
++  if (x == 0)
++    x = 0x9E3779B97F4A7C15ULL;
++  state = x;
++  release(&randlock);
++
++  x *= 0x2545F4914F6CDD1DULL;
++  return x >> (64 - bits); // the high bits are the best mixed
++}
+diff --git a/kernel/riscv.h b/kernel/riscv.h
+index 3e982ab..97e995e 100644
+--- a/kernel/riscv.h
++++ b/kernel/riscv.h
+@@ -392,6 +392,10 @@ typedef uint64 *pagetable_t; // 512 PTEs
+ #define PGROUNDUP(sz)  (((sz) + PGSIZE - 1) & ~(PGSIZE - 1))
+ #define PGROUNDDOWN(a) (((a)) & ~(PGSIZE - 1))
+ 
++// one last-level page table maps 512 pages = 2 MiB.
++#define L1SIZE         (512 * PGSIZE)
++#define L1ROUNDDOWN(a) (((a)) & ~(L1SIZE - 1))
++
+ #define PTE_V (1L << 0) // valid
+ #define PTE_R (1L << 1)
+ #define PTE_W (1L << 2)
+diff --git a/kernel/syscall.c b/kernel/syscall.c
+index 1800f20..dfda01f 100644
+--- a/kernel/syscall.c
++++ b/kernel/syscall.c
+@@ -103,6 +103,7 @@ extern uint64 sys_link(void);
+ extern uint64 sys_mkdir(void);
+ extern uint64 sys_close(void);
+ extern uint64 sys_sync(void);
++extern uint64 sys_setaslr(void);
+ 
+ // An array mapping syscall numbers from syscall.h
+ // to the function that handles the system call.
+@@ -130,6 +131,7 @@ static uint64 (*syscalls[])(void) = {
+   [SYS_mkdir]   = sys_mkdir,
+   [SYS_close]   = sys_close,
+   [SYS_sync]    = sys_sync,
++  [SYS_setaslr] = sys_setaslr,
+   // clang-format on
+ };
+ 
+diff --git a/kernel/syscall.h b/kernel/syscall.h
+index 5a4a39f..a601057 100644
+--- a/kernel/syscall.h
++++ b/kernel/syscall.h
+@@ -1,23 +1,24 @@
+ // System call numbers
+-#define SYS_fork   1
+-#define SYS_exit   2
+-#define SYS_wait   3
+-#define SYS_pipe   4
+-#define SYS_read   5
+-#define SYS_kill   6
+-#define SYS_exec   7
+-#define SYS_fstat  8
+-#define SYS_chdir  9
+-#define SYS_dup    10
+-#define SYS_getpid 11
+-#define SYS_sbrk   12
+-#define SYS_pause  13
+-#define SYS_uptime 14
+-#define SYS_open   15
+-#define SYS_write  16
+-#define SYS_mknod  17
+-#define SYS_unlink 18
+-#define SYS_link   19
+-#define SYS_mkdir  20
+-#define SYS_close  21
+-#define SYS_sync   22
++#define SYS_fork    1
++#define SYS_exit    2
++#define SYS_wait    3
++#define SYS_pipe    4
++#define SYS_read    5
++#define SYS_kill    6
++#define SYS_exec    7
++#define SYS_fstat   8
++#define SYS_chdir   9
++#define SYS_dup     10
++#define SYS_getpid  11
++#define SYS_sbrk    12
++#define SYS_pause   13
++#define SYS_uptime  14
++#define SYS_open    15
++#define SYS_write   16
++#define SYS_mknod   17
++#define SYS_unlink  18
++#define SYS_link    19
++#define SYS_mkdir   20
++#define SYS_close   21
++#define SYS_sync    22
++#define SYS_setaslr 23
+diff --git a/kernel/sysproc.c b/kernel/sysproc.c
+index cd25557..0bc5ef6 100644
+--- a/kernel/sysproc.c
++++ b/kernel/sysproc.c
+@@ -110,3 +110,18 @@ sys_uptime(void)
+   release(&tickslock);
+   return xticks;
+ }
++
++// turn ASLR on (1) or off (0) for this process: it applies to its
++// next exec() and is inherited by its children, like Linux's
++// "setarch -R". returns the old setting.
++uint64
++sys_setaslr(void)
++{
++  int on;
++  struct proc *p = myproc();
++  int old = !p->noaslr;
++
++  argint(0, &on);
++  p->noaslr = !on;
++  return old;
++}
+diff --git a/kernel/vm.c b/kernel/vm.c
+index f50650b..1c8d79c 100644
+--- a/kernel/vm.c
++++ b/kernel/vm.c
+@@ -200,8 +200,12 @@ uvmunmap(pagetable_t pagetable, uint64 va, uint64 npages, int do_free)
+     panic("uvmunmap: not aligned");
+ 
+   for (a = va; a < va + npages * PGSIZE; a += PGSIZE) {
+-    if ((pte = walk(pagetable, a, 0)) == 0) // leaf page table entry allocated?
++    if ((pte = walk(pagetable, a, 0)) == 0) { // leaf page table allocated?
++      // no: nothing is mapped in this 2 MiB block. skip all of it, so
++      // the big unmapped holes that ASLR leaves cost almost nothing.
++      a = L1ROUNDDOWN(a) + L1SIZE - PGSIZE;
+       continue;
++    }
+     if ((*pte & PTE_V) == 0) // has physical page been allocated?
+       continue;
+     if (do_free) {
+@@ -304,8 +308,11 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
+   char *mem;
+ 
+   for (i = 0; i < sz; i += PGSIZE) {
+-    if ((pte = walk(old, i, 0)) == 0)
+-      continue; // page table entry hasn't been allocated
++    if ((pte = walk(old, i, 0)) == 0) {
++      // page table hasn't been allocated: skip its whole 2 MiB block.
++      i = L1ROUNDDOWN(i) + L1SIZE - PGSIZE;
++      continue;
++    }
+     if ((*pte & PTE_V) == 0)
+       continue; // physical page hasn't been allocated
+     pa = PTE2PA(*pte);
+@@ -462,6 +469,12 @@ vmfault(pagetable_t pagetable, uint64 psz, uint64 va, int read)
+ 
+   if (va >= psz)
+     return 0;
++  // only memory above the stack (the heap) is allocated lazily.
++  // addresses below it are the program and its stack, or holes left
++  // by ASLR (like the null page): touching a hole must fault, not get
++  // a fresh zero page.
++  if (va < myproc()->lazystart)
++    return 0;
+   va = PGROUNDDOWN(va);
+   if (ismapped(pagetable, va)) {
+     return 0;
+diff --git a/mkfs/relocs.c b/mkfs/relocs.c
+new file mode 100644
+index 0000000..4dfbdf1
+--- /dev/null
++++ b/mkfs/relocs.c
+@@ -0,0 +1,121 @@
++// relocs: prepare a user program for ASLR. Runs on the build machine,
++// like mkfs.
++//
++// The program is linked to run at address 0 with --emit-relocs, so
++// the file lists every place where the linker wrote an address.
++// When exec() loads the program at a random base instead, only
++// absolute addresses stored in memory (R_RISCV_64, for example a
++// pointer in a global array) need fixing. pc-relative code and
++// differences of two addresses stay correct when everything moves
++// by the same amount. This tool:
++//   1. checks that the program has no other kind of absolute address
++//      (if it has, the build stops: the program could not be moved);
++//   2. keeps only the R_RISCV_64 relocations, so the file stays small;
++//   3. marks the file ET_DYN, "can be loaded at any address".
++// Linux prepares its own kernel for KASLR the same way
++// (arch/x86/tools/relocs.c).
++
++#include <stdio.h>
++#include <stdlib.h>
++
++#include "kernel/types.h"
++#include "kernel/elf.h"
++
++// is a relocation of this type still correct after the whole program
++// moves? (relative to pc, or a difference of two addresses in it.)
++static int
++movable(uint32 type)
++{
++  switch (type) {
++  case R_RISCV_NONE:
++  case R_RISCV_BRANCH:
++  case R_RISCV_JAL:
++  case R_RISCV_CALL:
++  case R_RISCV_CALL_PLT:
++  case R_RISCV_PCREL_HI20:
++  case R_RISCV_PCREL_LO12_I:
++  case R_RISCV_PCREL_LO12_S:
++  case R_RISCV_ADD8 ... R_RISCV_SUB64: // ADDn/SUBn pairs: differences
++  case R_RISCV_ALIGN:
++  case R_RISCV_RVC_BRANCH:
++  case R_RISCV_RVC_JUMP:
++  case R_RISCV_RELAX:
++  case R_RISCV_SUB6 ... R_RISCV_32_PCREL: // SUB6, SETn: differences
++  case R_RISCV_PLT32:
++    return 1;
++  default:
++    return 0;
++  }
++}
++
++static void
++die(char *file, char *msg)
++{
++  fprintf(stderr, "relocs: %s: %s\n", file, msg);
++  exit(1);
++}
++
++int
++main(int argc, char *argv[])
++{
++  if (argc != 2) {
++    fprintf(stderr, "usage: relocs user/_prog\n");
++    exit(1);
++  }
++  char *file = argv[1];
++
++  // read the whole file into memory.
++  FILE *f = fopen(file, "r+b");
++  if (f == 0)
++    die(file, "cannot open");
++  fseek(f, 0, SEEK_END);
++  long size = ftell(f);
++  rewind(f);
++  char *buf = malloc(size);
++  if (buf == 0 || fread(buf, 1, size, f) != size)
++    die(file, "cannot read");
++
++  struct elfhdr *elf = (struct elfhdr *)buf;
++  if (size < sizeof(*elf) || elf->magic != ELF_MAGIC)
++    die(file, "not an ELF file");
++  if (elf->shentsize != sizeof(struct secthdr) ||
++      elf->shoff + elf->shnum * sizeof(struct secthdr) > size)
++    die(file, "bad section headers");
++  struct secthdr *sh = (struct secthdr *)(buf + elf->shoff);
++
++  for (int i = 0; i < elf->shnum; i++) {
++    // only relocations for sections that are loaded into memory;
++    // the ones for debug info are never used by exec().
++    if (sh[i].type != ELF_SHT_RELA || sh[i].info >= elf->shnum)
++      continue;
++    if ((sh[sh[i].info].flags & ELF_SHF_ALLOC) == 0)
++      continue;
++    if (sh[i].offset + sh[i].size > size)
++      die(file, "bad relocation section");
++
++    struct rela *r = (struct rela *)(buf + sh[i].offset);
++    int n = sh[i].size / sizeof(struct rela);
++    int kept = 0;
++    for (int j = 0; j < n; j++) {
++      uint32 type = ELF_R_TYPE(r[j].info);
++      if (type == R_RISCV_64) {
++        r[kept++] = r[j]; // exec() fixes these
++      } else if (!movable(type)) {
++        fprintf(stderr,
++                "relocs: %s: relocation type %d at 0x%lx is an absolute "
++                "address that exec() cannot fix\n",
++                file, type, (unsigned long)r[j].offset);
++        exit(1);
++      }
++    }
++    sh[i].size = kept * sizeof(struct rela);
++  }
++
++  elf->type = ELF_TYPE_DYN; // "can be loaded at any address"
++
++  rewind(f);
++  if (fwrite(buf, 1, size, f) != size)
++    die(file, "cannot write");
++  fclose(f);
++  return 0;
++}
+diff --git a/user/aslrdemo.c b/user/aslrdemo.c
+new file mode 100644
+index 0000000..c635a73
+--- /dev/null
++++ b/user/aslrdemo.c
+@@ -0,0 +1,23 @@
++// Print where each part of this program is in memory.
++// Run it a few times: with ASLR the addresses change on every run.
++// "norand aslrdemo" runs it without ASLR: then they are always the same.
++
++#include "kernel/types.h"
++#include "user/user.h"
++
++int global = 1;      // data
++char *msg = "hello"; // a pointer that exec() had to relocate
++
++int
++main(int argc, char *argv[])
++{
++  int local = 0;           // stack
++  char *heap = malloc(16); // heap
++
++  printf("code   main     %p\n", main);
++  printf("data   &global  %p\n", &global);
++  printf("rodata msg      %p\n", msg);
++  printf("stack  &local   %p\n", &local);
++  printf("heap   malloc   %p\n", heap);
++  exit(0);
++}
+diff --git a/user/aslrtest.c b/user/aslrtest.c
+new file mode 100644
+index 0000000..17a9591
+--- /dev/null
++++ b/user/aslrtest.c
+@@ -0,0 +1,226 @@
++// Tests for ASLR.
++//
++// "aslrtest child" is used by the tests: it writes where its code,
++// data, stack and heap are to stdout (as binary numbers) and exits.
++
++#include "kernel/types.h"
++#include "kernel/riscv.h"
++#include "user/user.h"
++
++#define RUNS 8
++
++struct layout {
++  uint64 code;  // address of main
++  uint64 data;  // address of a global variable
++  uint64 stack; // address of a local variable
++  uint64 heap;  // sbrk(0): where the heap starts
++};
++
++int main(int argc, char *argv[]);
++int global = 7;
++
++// initialized pointers: the linker stores absolute addresses here,
++// so exec() must fix them when the program is moved.
++char *names[] = {"zero", "one", "two"};
++int inc(int x);
++int twice(int x);
++int (*ops[])(int) = {inc, twice};
++void *mainptr = (void *)main;
++
++int
++inc(int x)
++{
++  return x + 1;
++}
++
++int
++twice(int x)
++{
++  return 2 * x;
++}
++
++static void
++fail(char *msg)
++{
++  printf("FAILED: %s\n", msg);
++  exit(1);
++}
++
++// run "aslrtest child" n times, read each child's layout.
++static void
++sample(struct layout *out, int n)
++{
++  for (int i = 0; i < n; i++) {
++    int fds[2];
++    if (pipe(fds) < 0)
++      fail("pipe");
++    int pid = fork();
++    if (pid < 0)
++      fail("fork");
++    if (pid == 0) {
++      close(1);
++      dup(fds[1]); // the child's stdout is the pipe
++      close(fds[0]);
++      close(fds[1]);
++      char *argv[] = {"aslrtest", "child", 0};
++      exec("/aslrtest", argv);
++      exit(1);
++    }
++    close(fds[1]);
++    if (read(fds[0], &out[i], sizeof(out[i])) != sizeof(out[i]))
++      fail("child did not report its layout");
++    close(fds[0]);
++    wait(0);
++  }
++}
++
++// 1 if field f has more than one value among the n layouts.
++static int
++varies(struct layout *l, int n, int f)
++{
++  for (int i = 1; i < n; i++)
++    if (((uint64 *)&l[i])[f] != ((uint64 *)&l[0])[f])
++      return 1;
++  return 0;
++}
++
++struct layout fixed; // the layout without ASLR (from test0)
++
++// without ASLR every run has the same layout.
++void
++test0(void)
++{
++  struct layout l[3];
++  printf("test0 start\n");
++  if (setaslr(0) != 1)
++    fail("ASLR should be on by default");
++  sample(l, 3);
++  setaslr(1);
++  for (int f = 0; f < 4; f++)
++    if (varies(l, 3, f))
++      fail("layout changed although ASLR was off");
++  fixed = l[0];
++  printf("test0 passed\n");
++}
++
++// with ASLR code, data, stack and heap move on every exec.
++void
++test1(void)
++{
++  struct layout l[RUNS];
++  char *what[] = {"code", "data", "stack", "heap"};
++  printf("test1 start\n");
++  sample(l, RUNS);
++  for (int f = 0; f < 4; f++)
++    if (!varies(l, RUNS, f)) {
++      printf("%s address is the same in %d runs\n", what[f], RUNS);
++      fail("not random");
++    }
++  for (int i = 0; i < RUNS; i++) {
++    // the whole program moves by whole pages, code and data together.
++    uint64 shift = l[i].code - fixed.code;
++    if (shift % PGSIZE != 0 || l[i].data - fixed.data != shift)
++      fail("code and data did not move by the same whole pages");
++    if (l[i].code < PGSIZE)
++      fail("code in page 0");
++    if (!(l[i].data < l[i].stack && l[i].stack < l[i].heap))
++      fail("regions are not in order code/data < stack < heap");
++  }
++  printf("test1 passed\n");
++}
++
++// fork() keeps the layout and the ASLR setting.
++void
++test2(void)
++{
++  printf("test2 start\n");
++  setaslr(0);
++  uint64 before = (uint64)&global;
++  int pid = fork();
++  if (pid == 0) {
++    if (setaslr(1) != 0) // the child inherited "off"
++      exit(1);
++    exit((uint64)&global == before ? 0 : 2);
++  }
++  int st;
++  wait(&st);
++  setaslr(1);
++  if (st == 1)
++    fail("child did not inherit the ASLR setting");
++  if (st != 0)
++    fail("child has a different layout");
++  printf("test2 passed\n");
++}
++
++// pointers stored in data still work after the program was moved.
++void
++test3(void)
++{
++  printf("test3 start\n");
++  if (strcmp(names[0], "zero") || strcmp(names[2], "two"))
++    fail("string pointers in a global array are wrong");
++  if (ops[0](41) != 42 || ops[1](21) != 42)
++    fail("function pointers in a global array are wrong");
++  if (mainptr != (void *)main)
++    fail("stored address of main is wrong");
++  printf("test3 passed\n");
++}
++
++// page 0 is not mapped any more: a null pointer access kills the process.
++void
++test4(void)
++{
++  printf("test4 start\n");
++  int pid = fork();
++  if (pid == 0) {
++    volatile char *p = 0;
++    printf("%d", *p); // must not get past this
++    exit(0);
++  }
++  int st;
++  wait(&st);
++  if (st != -1)
++    fail("reading address 0 did not kill the process");
++  printf("test4 passed\n");
++}
++
++// the heap still grows, eagerly and lazily, from its random start.
++void
++test5(void)
++{
++  printf("test5 start\n");
++  char *a = sbrk(PGSIZE);
++  if (a == SBRK_ERROR)
++    fail("sbrk");
++  a[0] = 1;
++  a[PGSIZE - 1] = 2;
++  char *b = sbrklazy(4 * PGSIZE);
++  if (b == SBRK_ERROR || b != a + PGSIZE)
++    fail("sbrklazy");
++  b[0] = 3;
++  b[4 * PGSIZE - 1] = 4; // page faults, kernel allocates lazily
++  if (a[0] != 1 || a[PGSIZE - 1] != 2 || b[0] != 3 || b[4 * PGSIZE - 1] != 4)
++    fail("heap memory lost its values");
++  sbrk(-5 * PGSIZE);
++  printf("test5 passed\n");
++}
++
++int
++main(int argc, char *argv[])
++{
++  if (argc == 2 && strcmp(argv[1], "child") == 0) {
++    int local = 0;
++    struct layout l = {(uint64)main, (uint64)&global, (uint64)&local,
++                       (uint64)sbrk(0)};
++    write(1, &l, sizeof(l));
++    exit(0);
++  }
++  test0();
++  test1();
++  test2();
++  test3();
++  test4();
++  test5();
++  printf("aslrtest finished\n");
++  exit(0);
++}
+diff --git a/user/norand.c b/user/norand.c
+new file mode 100644
+index 0000000..88c0d91
+--- /dev/null
++++ b/user/norand.c
+@@ -0,0 +1,18 @@
++// norand prog [args...]: run prog without ASLR,
++// like "setarch -R prog" on Linux.
++
++#include "kernel/types.h"
++#include "user/user.h"
++
++int
++main(int argc, char *argv[])
++{
++  if (argc < 2) {
++    fprintf(2, "usage: norand prog [args...]\n");
++    exit(1);
++  }
++  setaslr(0); // applies to the exec below
++  exec(argv[1], argv + 1);
++  fprintf(2, "norand: exec %s failed\n", argv[1]);
++  exit(1);
++}
+diff --git a/user/user.h b/user/user.h
+index 29aad59..f7f624c 100644
+--- a/user/user.h
++++ b/user/user.h
+@@ -25,6 +25,7 @@ char *sys_sbrk(int, int);
+ int pause(int);
+ int uptime(void);
+ int sync(void);
++int setaslr(int on);
+ 
+ // ulib.c
+ int stat(const char *, struct stat *);
+diff --git a/user/usys.pl b/user/usys.pl
+index 4d054e8..b6db1cd 100755
+--- a/user/usys.pl
++++ b/user/usys.pl
+@@ -43,3 +43,4 @@ entry("sbrk");
+ entry("pause");
+ entry("uptime");
+ entry("sync");
++entry("setaslr");
