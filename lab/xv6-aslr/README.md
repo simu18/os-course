@@ -9,6 +9,7 @@ between the stack and the heap.
 |---|---|
 | `xv6-riscv/` | full xv6-riscv source (based on `secs-dev/xv6-riscv` main `3a72ffb`) with ASLR |
 | `aslr.patch` | only the changes against upstream (`git apply aslr.patch` in a clean xv6-riscv) |
+| `report/` | report PDFs (EN, RU) and their Typst sources |
 | `ASLR_defense_notes.md` | defense preparation notes |
 
 How: user programs are linked at 0 with `--emit-relocs`; the build tool

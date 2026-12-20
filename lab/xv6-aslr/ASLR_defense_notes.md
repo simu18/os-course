@@ -1,7 +1,7 @@
 # XV6-17 «ASLR» — defense preparation
 
-Code: `OS/lab3/xv6-riscv`, branch **`lab-aslr`** (made from upstream `main`, separate from `lab-alarm`).
-Nothing is committed yet.
+Code: `OS/lab4/xv6-riscv`, branch **`lab-aslr`** (made from upstream `main`, separate from `lab-alarm`).
+Committed as `8bcd419` and pushed to `simu18/os-course`, branch `lab-aslr`, folder `lab/xv6-aslr/`.
 
 ---
 
@@ -351,5 +351,6 @@ RU: (1) Мало бит → перебор. (2) **Утечка адреса** �
 
 - [ ] Confirm ASLR is still available for you (the task list marks only Shebang/Alarm "для нового выбора"); confirm its size (L).
 - [ ] Build and run once in your Ubuntu VM (`make clean && make qemu`, then `aslrtest`). The VM uses `riscv64-linux-gnu-*`; the CI uses `riscv64-unknown-elf-*` — I tested only the CI one.
-- [ ] Commit on `lab-aslr`, push, PR, CI green (Test ASLR + usertests).
-- [ ] Report (EN/RU) like lab 3.
+- [x] Commit on `lab-aslr` and push to `simu18/os-course`.
+- [ ] Open the PR. (CI for xv6 does not run from a subfolder; a green run needs a fork of `secs-dev/xv6-riscv`.)
+- [x] Report (EN/RU): `OS/lab4/report/`.
